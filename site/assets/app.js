@@ -10,10 +10,9 @@
   const fallback = [
     {
       Package: "hostnamefetch",
-      Version: "2026.11.21-1",
-      Architecture: "all",
+      Version: "2026.11.24.1-1",
       Description: "Neofetch-style system information tool with a hostname banner.",
-      Filename: ""
+      variants: [{ arch: "all", filename: "" }]
     }
   ];
 
@@ -62,23 +61,78 @@
       });
   }
 
-  function renderPackages(packages) {
-    if (!packages.length) {
+  function groupPackages(packages) {
+    const groups = new Map();
+
+    packages.forEach(function (pkg) {
+      const key = pkg.Package + "\u0000" + pkg.Version;
+      let group = groups.get(key);
+
+      if (!group) {
+        group = {
+          Package: pkg.Package,
+          Version: pkg.Version,
+          Description: pkg.Description || "No description provided.",
+          variants: []
+        };
+        groups.set(key, group);
+      }
+
+      const arch = pkg.Architecture || "all";
+      const filename = pkg.Filename || "";
+      const exists = group.variants.some(function (variant) {
+        return variant.arch === arch && variant.filename === filename;
+      });
+
+      if (!exists) {
+        group.variants.push({ arch: arch, filename: filename });
+      }
+    });
+
+    return Array.from(groups.values()).sort(function (a, b) {
+      return (
+        a.Package.localeCompare(b.Package) ||
+        a.Version.localeCompare(b.Version)
+      );
+    });
+  }
+
+  function renderPackages(entries) {
+    if (!entries.length) {
       summary.textContent = "当前索引没有软件包。";
+      list.innerHTML = "";
       return;
     }
 
-    list.innerHTML = packages
-      .map(function (pkg, index) {
-        const name = escapeHtml(pkg.Package);
-        const version = escapeHtml(pkg.Version);
-        const arch = escapeHtml(pkg.Architecture || "all");
-        const description = escapeHtml(pkg.Description || "No description provided.");
-        const filename = escapeHtml(pkg.Filename || "");
-        const command = "sudo apt install " + pkg.Package;
-        const nameMarkup = filename
-          ? '<a href="' + filename + '">' + name + "</a>"
+    list.innerHTML = entries
+      .map(function (entry, index) {
+        const name = escapeHtml(entry.Package);
+        const version = escapeHtml(entry.Version);
+        const description = escapeHtml(
+          entry.Description || "No description provided."
+        );
+        const command = "sudo apt install " + entry.Package;
+        const variants =
+          entry.variants && entry.variants.length
+            ? entry.variants
+            : [{ arch: "all", filename: "" }];
+        const singleFilename =
+          variants.length === 1 ? variants[0].filename : "";
+        const nameMarkup = singleFilename
+          ? '<a href="' + escapeHtml(singleFilename) + '">' + name + "</a>"
           : name;
+        const archMarkup = variants
+          .map(function (variant) {
+            const label = escapeHtml(variant.arch);
+            return variant.filename
+              ? '<a href="' +
+                  escapeHtml(variant.filename) +
+                  '">' +
+                  label +
+                  "</a>"
+              : label;
+          })
+          .join(" · ");
 
         return (
           '<article class="package-row" data-package-row>' +
@@ -89,7 +143,7 @@
           "</div>" +
           '<div class="package-meta">' +
           "<span>" + version + "</span>" +
-          "<span>" + arch + "</span>" +
+          "<span>" + archMarkup + "</span>" +
           "</div>" +
           '<div class="package-action">' +
           "<code>" + escapeHtml(command) + "</code>" +
@@ -103,21 +157,63 @@
       .join("");
 
     summary.textContent =
-      packages.length + " 个软件包 · stable / main";
+      entries.length + " 个软件包 · stable / main";
+  }
+
+  function parseArchitectures(releaseText) {
+    const match = releaseText.match(/^Architectures:[ \t]*(.+)$/m);
+    if (!match) {
+      return [];
+    }
+
+    return Array.from(
+      new Set(
+        match[1]
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean)
+      )
+    );
+  }
+
+  async function fetchText(path) {
+    const response = await fetch(path, { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error("HTTP " + response.status);
+    }
+    return response.text();
   }
 
   async function loadPackages() {
     try {
-      const response = await fetch("dists/stable/main/binary-all/Packages", {
-        cache: "no-store"
+      const releaseText = await fetchText("dists/stable/Release");
+      const architectures = parseArchitectures(releaseText);
+      const indexes = ["all"].concat(
+        architectures.filter(function (arch) {
+          return arch !== "all";
+        })
+      );
+      const contents = await Promise.all(
+        indexes.map(function (arch) {
+          return fetchText("dists/stable/main/binary-" + arch + "/Packages");
+        })
+      );
+      const seen = new Set();
+      const merged = [];
+
+      contents.forEach(function (text) {
+        parsePackages(text).forEach(function (pkg) {
+          const arch = pkg.Architecture || "all";
+          const key = [pkg.Package, pkg.Version, arch].join("\u0000");
+          if (seen.has(key)) {
+            return;
+          }
+          seen.add(key);
+          merged.push(pkg);
+        });
       });
 
-      if (!response.ok) {
-        throw new Error("HTTP " + response.status);
-      }
-
-      const packages = parsePackages(await response.text());
-      renderPackages(packages);
+      renderPackages(groupPackages(merged));
     } catch (error) {
       renderPackages(fallback);
       summary.textContent = isLocalPreview
