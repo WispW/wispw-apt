@@ -155,7 +155,7 @@ for tag in "${tags[@]}"; do
         die "$tag: expected at least one .deb asset, found 0"
 
     for asset in "${deb_assets[@]}"; do
-        [[ $asset =~ ^[A-Za-z0-9._+~-]+\.deb$ ]] || \
+        [[ $asset =~ ^[A-Za-z0-9._+:~-]+\.deb$ ]] || \
             die "$tag: unsupported asset name: $asset"
     done
 
@@ -449,9 +449,10 @@ gpg "${gpg_args[@]}" \
 gpgv --keyring "$keyring" \
     "$output_dir/dists/$suite/InRelease" >/dev/null
 
-install -m 0644 "$root/keyring/wispw-archive-keyring.gpg" "$output_dir/"
-if [[ -f "$root/keyring/wispw-archive-keyring.asc" ]]; then
-    install -m 0644 "$root/keyring/wispw-archive-keyring.asc" "$output_dir/"
+install -m 0644 "$keyring" "$output_dir/wispw-archive-keyring.gpg"
+keyring_asc=${keyring%.gpg}.asc
+if [[ $keyring == *.gpg && -f $keyring_asc ]]; then
+    install -m 0644 "$keyring_asc" "$output_dir/wispw-archive-keyring.asc"
 fi
 
 if [[ ! -f "$root/site/index.html" ]]; then

@@ -280,6 +280,10 @@ for arch in $architectures; do
 done
 gpgv --keyring "$keyring" "$out/dists/stable/InRelease" >/dev/null 2>&1 || \
     fail "multi-arch: InRelease signature verification failed"
+cmp -s "$keyring" "$out/wispw-archive-keyring.gpg" || \
+    fail "multi-arch: published keyring does not match KEYRING"
+[[ ! -e "$out/wispw-archive-keyring.asc" ]] || \
+    fail "multi-arch: unexpected .asc keyring published for override KEYRING"
 pass "multi-arch layout, indexes and signature"
 
 # 2. New-style Architecture: all asset and four-field body.
