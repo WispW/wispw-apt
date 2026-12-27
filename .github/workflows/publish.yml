@@ -68,6 +68,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes apt-utils gnupg jq
 
+      - name: Test repository build script
+        run: bash scripts/test-build-repo.sh
+
       - name: Import signing key
         env:
           APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
